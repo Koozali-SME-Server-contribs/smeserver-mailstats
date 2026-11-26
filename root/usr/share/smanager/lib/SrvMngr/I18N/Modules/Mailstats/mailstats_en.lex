@@ -37,4 +37,8 @@
 'mst_Configure_Mailstats' => 'Configure Mailstats',
 'mst_User_name_for_email_sending' => 'User name for email sending',
 'mst_Full_Window' => 'Full Window',
-'mst_Use_Cursor_keys' => '(Use the cursor keys to select the date)'
+'mst_Use_Cursor_keys' => '(Use the cursor keys to select the date)',
+'mst_Select_the_RBL_Lists' => 'mst_Select_the_RBL_Lists', 
+'mst_Select_the_SBL_Lists' => 'mst_Select_the_SBL_Lists', 
+'mst_Select_the_URIBL_Lists' => 'mst_Select_the_URIBL_Lists',
+'mst_URIBL_Servers_to_use' => 'mst_URIBL_Servers_to_use', 

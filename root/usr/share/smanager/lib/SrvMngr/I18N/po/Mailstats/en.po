@@ -1,0 +1,131 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: smeserver-manager Mailstats module\n"
+"POT-Creation-Date: 2026-11-26 11:03+0000\n"
+"PO-Revision-Date: 2026-11-26 11:03+0000\n"
+"Last-Translator: unassigned\n"
+"Language-Team: unassigned\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en\n"
+
+msgid "mst_APPLY"
+msgstr "Apply"
+
+msgid "mst_Accumulated_country_codes_(editable)"
+msgstr "Accumulated country codes editable"
+
+msgid "mst_CONFIG_panel_action_was_successful"
+msgstr "CONFIG panel action was successful"
+
+msgid "mst_Configure_Mailstats"
+msgstr "Configure Mailstats"
+
+msgid "mst_Date_for_Stats_display"
+msgstr "Date for Stats display"
+
+msgid "mst_Descriptive_paragraph"
+msgstr "The Mailstats contrib analyzes your qpsmtpd log files and creates a webpage and sends a periodic email to the address you specify summarizing your server's email activity.\n <br>You can use the <I>Configure Mailstats</I> button to set up mailstats and some associated qpsmtpd and spamassassin properties. "
+
+msgid "mst_Details_for_connection_to_database"
+msgstr "Details for connection to database for saving email status"
+
+msgid "mst_Email_details"
+msgstr "Email details"
+
+msgid "mst_Email_filtering_/_exclusion"
+msgstr "Email filtering / exclusion"
+
+msgid "mst_Email_for_stats"
+msgstr "Email for stats"
+
+msgid "mst_Enable_DNSBL_checking"
+msgstr "Enable DNSBL checking"
+
+msgid "mst_Enable_RHSBL_checking"
+msgstr "Enable RHSBL checking"
+
+msgid "mst_Enable_URIBL_checking"
+msgstr "Enable URIBL checking"
+
+msgid "mst_Full_Window"
+msgstr "Full Window"
+
+msgid "mst_Host_name_for_DB_server"
+msgstr "Host name for DB server"
+
+msgid "mst_Host_name_for_email_server"
+msgstr "Host name for email server"
+
+msgid "mst_Mailstats"
+msgstr "Daily Email Status Table"
+
+msgid "mst_Port_number_for_DB_server"
+msgstr "Port number for DB server"
+
+msgid "mst_Port_number_for_email_server"
+msgstr "Port number for email server"
+
+msgid "mst_RBL_Servers_to_use"
+msgstr "RBL Servers to use"
+
+msgid "mst_SBL_Servers_to_use"
+msgstr "SBL Servers to use"
+
+msgid "mst_Save"
+msgstr "Save"
+
+msgid "mst_Score_for_tagging_as_spam,"
+msgstr "Score for tagging as spam but queued"
+
+msgid "mst_Score_to_fully_reject_emmail"
+msgstr "Score to fully reject email"
+
+msgid "mst_Select_the_RBL_Lists"
+msgstr "mst_Select_the_RBL_Lists"
+
+msgid "mst_Select_the_SBL_Lists"
+msgstr "mst_Select_the_SBL_Lists"
+
+msgid "mst_Select_the_URIBL_Lists"
+msgstr "mst_Select_the_URIBL_Lists"
+
+msgid "mst_Select_the_countries_you_would"
+msgstr "Select the countries you would like to reject"
+
+msgid "mst_Spamassassin_scores_-_tag_and"
+msgstr "Spamassassin scores - tag and reject levels"
+
+msgid "mst_Specify_if_you_would_like"
+msgstr "Specify if you would like to receive email in text or HTML form"
+
+msgid "mst_TABLE_panel_action_was_successful"
+msgstr "TABLE panel action was successful"
+
+msgid "mst_Table_of_email_status"
+msgstr ""
+
+msgid "mst_UBL_Servers_to_use"
+msgstr "UBL Servers to use"
+
+msgid "mst_URIBL_Servers_to_use"
+msgstr "mst_URIBL_Servers_to_use"
+
+msgid "mst_Use_Cursor_keys"
+msgstr "(Use the cursor keys to select the date)"
+
+msgid "mst_User_Password_for_DB_sending"
+msgstr "User Password for DB sending"
+
+msgid "mst_User_Password_for_email_sending"
+msgstr "User Password for email sending"
+
+msgid "mst_User_name_for_DB_sending"
+msgstr "User name for DB sending"
+
+msgid "mst_User_name_for_email_sending"
+msgstr "User name for email sending"
+
+msgid "mst_Would_you_like_to_save"
+msgstr "Would you like to save data in the DB?"
