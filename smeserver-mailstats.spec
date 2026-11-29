@@ -45,25 +45,6 @@ See https://wiki.koozali.org/mailstats
 
 %build
 perl createlinks
-# And compile the po files for easy interpretation by I18N in server manager
-for potfile in root/usr/share/smanager/lib/SrvMngr/I18N/po/*/*.pot;
-do
-    #echo "potfile:"$potfile
-    moddir=$(dirname "$potfile")
-    module=$(basename "$potfile" .pot)
-	moduleLC=$(echo "$module" | tr 'A-Z' 'a-z')
-    #echo "moddir:"$moddir" module:"$module" moduleLC:"$moduleLC
-    for pofile in $moddir/*.po; do
-        [ -e "$pofile" ] || continue
-        echo "pofile:"${pofile}
-        lang=$(basename "$pofile" .po)
-        #echo "lang:"$lang
-        install -d "${moddir}/${lang}/LC_MESSAGES"
-        #mkdir -p "${moddir}/${lang}/LC_MESSAGES"
-        msgfmt --check -o "${moddir}/${lang}/LC_MESSAGES/${moduleLC}.mo" "$pofile"
-        echo "module:"$(find "${moddir}/${lang}" -name '*.mo')
-    done
-done
 
 %install
 /bin/rm -rf $RPM_BUILD_ROOT
@@ -113,7 +94,7 @@ chmod u+s /usr/bin/journalwrap
 
 * Sun Nov 15 2026 Brian Read <brianr@koozali.org> 11.1-19.sme
 - Reject for loadcheck and Karma columns are reversed; align displayed column headers
--  with the numeric column indices and Add in po files the undefined KARMA name [SME: 13738]
+-  with the numeric column indices and fix the undefined KARMA name [SME: 13738]
 - Add Mailstats version and build date to the Email System Status table [SME: 13197]
 - Spam blacklist result was ignored because the blacklist domain was looked for in
 -  the sender address instead of the reject reason text; scan the reject reason
@@ -133,7 +114,7 @@ chmod u+s /usr/bin/journalwrap
 - CSP frame-ancestors for mailstat [SME: 13555]
 
 * Fri May 29 2026 Jean-Philippe Pialasse <jpp@koozali.org> 11.1-16.sme
-- Add in po files mariadb user related issues [SME: 13233]
+- fix mariadb user related issues [SME: 13233]
 - adapt html box to full size of content [SME: 13554]
 - prevent firefox auto filling password
 
@@ -177,7 +158,7 @@ chmod u+s /usr/bin/journalwrap
 - Refactor main table header into two tables side by side [SME: 13121]
 
 * Mon Sep 01 2025 Brian Read <brianr@koozali.org> 11.1-4.sme
-- More Add in po fileses for Journal bytes instead of characters [SME: 13117]
+- More fixes for Journal bytes instead of characters [SME: 13117]
 
 * Mon Sep 01 2025 Brian Read <brianr@koozali.org> 11.1-3.sme
 - Sort out ASCII escape codes in return from journalctl API  [SME: 13117]
