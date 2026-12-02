@@ -68,7 +68,7 @@
 # pip3 install pandas
 #
 #
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import sys
 from chameleon import PageTemplateFile,PageTemplate
 import pkg_resources
@@ -223,15 +223,17 @@ def get_logs_from_Journalctl(date='yesterday'):
     # }
     """
     Retrieve and parse journalctl logs for a specific date and units,
-    returning them as a sorted list of dictionaries.
+    returning a tuple (sorted list of entry dicts, per-hour coverage counts).
     """
 
     def to_us(ts):
-        # Convert a journal timestamp (datetime or int/string microseconds) to integer microseconds
+        # Convert a journal timestamp (datetime or int/string microseconds) to integer microseconds.
+        # Journal datetimes are naive and expressed in UTC; interpret them as UTC
+        # so the day-window comparison and hourly buckets align with local time.
         if ts is None:
             return None
-        if hasattr(ts, "timestamp"):
-            return int(ts.timestamp() * 1_000_000)
+        if isinstance(ts, datetime):
+            return int(ts.replace(tzinfo=timezone.utc).timestamp() * 1_000_000)
         try:
             return int(ts)
         except Exception:
@@ -330,11 +332,27 @@ def get_logs_from_Journalctl(date='yesterday'):
         #             f"(scanned {log_count} in-window; hourly: "
         #             f"{dict(sorted(hourly_counts.items()))})")
 
-        return sorted_logs
+        return sorted_logs, hourly_counts
 
     except Exception as e:
         logging.error(f"Unexpected error: {e}")
-        return {}
+        return [], {}
+
+# A journal is considered complete when its data spans the whole analyzed day.
+# Rotation evicts the OLDEST entries, so the tell-tale sign is that early hours
+# are empty while later hours still carry data. Genuinely idle single hours
+# elsewhere in the day are allowed (they are common on quiet mail servers).
+ROTATION_EARLIEST_HOUR = 3    # expect data to start by ~03:00
+ROTATION_LATEST_HOUR = 21     # and continue through ~21:00
+
+def journal_coverage_is_complete(hourly_counts):
+    """Return True if the journal appears to cover the full analyzed day."""
+    hours_with_data = [h for h in range(24) if hourly_counts.get(h, 0) > 0]
+    if not hours_with_data:
+        return False
+    earliest = min(hours_with_data)
+    latest = max(hours_with_data)
+    return earliest <= ROTATION_EARLIEST_HOUR and latest >= ROTATION_LATEST_HOUR
 
 def transform_to_dict(data, keys, iso_date):
     """
@@ -603,14 +621,33 @@ def truncate_microseconds(timestamp):
 	# Remove the microseconds completely if they exist
 	return truncated_timestamp.split('.')[0]
 
-def read_in_relevant_log_file(file_path,analysis_date=yesterday):
-	# Read the file and split each line into a list - timestamp and the rest
+def _infer_year(month, day):
+	# Pick the year whose date is closest to now (handles New Year rollover).
+	now = datetime.now()
+	for y in (now.year, now.year - 1, now.year + 1):
+		try:
+			dt = datetime(y, month, day)
+		except ValueError:
+			continue
+		if abs((dt - now).days) <= 183:
+			return y
+	return now.year
+
+def _strip_syslog_prefix(msg):
+	# Journal MESSAGE fields omit the "hostname process[pid]: " prefix that
+	# appears in the syslog files. Remove it so downstream parsing sees exactly
+	# the same format as the journal path. No-op if the line doesn't match.
+	m = re.match(r'^\S+\s+\S+\[\d+\]:\s*(.*)$', msg)
+	if m:
+		return m.group(1)
+	return msg
+
+def read_in_relevant_log_file(file_path, analysis_date):
+	# Read the file and split each line into timestamp and message, returning
+	# journal-style dicts so downstream pipelines work unchanged.
 	log_entries = []
 	skip_record_count = 0
 	ignore_record_count = 0
-	# Get the year of yesterday
-	yesterday = datetime.now() - timedelta(days=1)
-	yesterday_year = yesterday.year
 	line_count = 0;
 
 	with codecs.open(file_path, 'rb','utf-8', errors='replace') as file:
@@ -620,29 +657,50 @@ def read_in_relevant_log_file(file_path,analysis_date=yesterday):
 				#extract time stamp
 				try:
 					entry = split_timestamp_and_data(Line)
-					# compare with anal date
-					timestamp_str = entry[0]; #truncate_microseconds(entry[0])
+					timestamp_str = entry[0]
 				except ValueError as e:
 					logging.error(f"ValueError {e} on timestamp create {timestamp_str}:{entry[0]} {entry[1]}")
 					skip_record_count += 1
 					continue
+				if timestamp_str is None:
+					# Unparseable / non-standard line - skip quietly rather than error
+					ignore_record_count += 1
+					continue
 				# Parse the timestamp string into a datetime object
-				# Ignoring extra microseconds 
 				try:
 					timestamp = datetime.strptime(timestamp_str, "%b %d %H:%M:%S")
-					# and add in gthe year of yesterday
-					timestamp = timestamp.replace(year=yesterday_year)
+					# Log lines carry no year; infer the closest one
+					timestamp = timestamp.replace(year=_infer_year(timestamp.month, timestamp.day))
 				except (ValueError, TypeError) as e:
 					logging.error(f"Error {e} line {line_count} on timestamp extract {timestamp_str}:{entry[1]}")
 					ignore_record_count += 1
 					continue
 				if timestamp.date() == analysis_date.date():
-					log_entries.append((timestamp, entry[1]))
+					log_entries.append({"MESSAGE": _strip_syslog_prefix(entry[1]), "__REALTIME_TIMESTAMP": timestamp})
 				else:
 					ignore_record_count += 1
 		except UnicodeDecodeError as e:
 			pass
 	return [log_entries,skip_record_count,ignore_record_count]
+
+QPSMTPD_LOG_FILES = [
+	"/var/log/qpsmtpd/qpsmtpd.log",
+	"/var/log/sqpsmtpd/sqpsmtpd.log",
+	"/var/log/uqpsmtpd/uqpsmtpd.log",
+]
+
+def get_logs_from_files(analysis_date):
+	# Read the qpsmtpd unit logs (and any plain rotated archive) for the given
+	# day, merged and sorted by timestamp. Used as a fallback when the systemd
+	# journal has been rotated and no longer covers the full 24 hours.
+	entries = []
+	for path in QPSMTPD_LOG_FILES:
+		for p in (path, path + ".1"):
+			if os.path.isfile(p):
+				e, _, _ = read_in_relevant_log_file(p, analysis_date)
+				entries.extend(e)
+	entries.sort(key=lambda e: e["__REALTIME_TIMESTAMP"])
+	return entries
 	
 def filter_summary_records(log_entries):
 	# Return just the summary records
@@ -848,10 +906,10 @@ def split_timestamp_and_data(log_entry: str) -> list:
 	"""
 	# The timestamp is always the first part, up to the first space after the milliseconds
 	# SME11 - the timestamp looks like this: "Dec 29 07:42:00 sme11 qpsmtpd-forkserver[942177]:<the rest>"
-	#
-	match = re.match(r'(\w{3} \d{1,2} \d{2}:\d{2}:\d{2}) (.+)', log_entry)
+	# Note: the day is usually space-padded (e.g. "Dec  2"), so use flexible whitespace.
+	match = re.match(r'([A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s*(.+)', log_entry)
 	if match:
-		timestamp = match.group(1)
+		timestamp = re.sub(r'\s+', ' ', match.group(1)).strip()
 		rest_of_line = match.group(2).strip()  # Strip any leading spaces
 	else:
 		timestamp = None
@@ -1610,7 +1668,17 @@ if __name__ == "__main__":
 
 	#log_file = logs_dir+'current.log'
 	#log_entries,skip_count,ignored_count = read_in_relevant_log_file(log_file,anaysis_date_obj)
-	log_entries = get_logs_from_Journalctl(analysis_date)
+	log_entries, journal_hourly = get_logs_from_Journalctl(analysis_date)
+	if not journal_coverage_is_complete(journal_hourly):
+		# Heuristic suggests possible rotation; confirm against the log files so we
+		# don't switch/warn on a quiet hour in an otherwise fine journal.
+		file_entries = get_logs_from_files(anaysis_date_obj)
+		if len(file_entries) > len(log_entries):
+			logging.warning(
+				f"Journal coverage incomplete for {analysis_date} - using qpsmtpd log files "
+				f"({len(file_entries)} vs {len(log_entries)} entries)"
+			)
+			log_entries = file_entries
 	logging.debug(f"Found {len(log_entries)} entries in log for for {anaysis_date_obj.strftime('%Y-%m-%d')}")  #Ignored: {ignored_count} skipped: {skip_count}")
 	summary_log_entries,skip_count = filter_summary_records(log_entries)
 	logging.debug(f"Found {len(summary_log_entries)} summary entries and skipped {skip_count} entries")
