@@ -52,8 +52,16 @@ tfoot tr {
 
 
 div.linksattop {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  background-color: #ffffff;
+  border-bottom: 1px solid #ccc;
+  padding: 8px 12px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
 }
 
 a.prevlink {
