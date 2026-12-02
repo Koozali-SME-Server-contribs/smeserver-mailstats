@@ -113,6 +113,8 @@ logging.basicConfig(level=logging.INFO,  # Default level of messages to log
                         logging.FileHandler(log_dir_path+"/mailstats.log")  # Log to a file
                     ])
 enable_graphs = True; #This could be a DB entry if required.
+# Set to True to print verbose status messages (e.g. run start/completion summary).
+DEBUG = False
 try:
 	import matplotlib.pyplot as plt
 except ImportError:
@@ -1489,7 +1491,8 @@ if __name__ == "__main__":
 	
 	hello_string = "Mailstats:"+Mailstats_version+' for '+SystemName+"."+DomainName+" for "+analysis_date+" printed at:"+formatted_datetime
 	
-	logging.info(hello_string)
+	if DEBUG:
+		logging.info(hello_string)
 	version_string = "Chameleon:"+chameleon_version+" Python:"+python_version
 	if isThonny:
 		version_string = version_string + "...under Thonny"
@@ -2251,6 +2254,7 @@ if __name__ == "__main__":
 				logging.error(f"Email Exception {e}")
 	finish_time = datetime.now()
 	duration = (finish_time - start_time).total_seconds()
-	logging.info(
-		f"Mailstats finished at {finish_time.strftime('%Y-%m-%d %H:%M:%S')}"+f" Time taken: {duration:.2f} seconds"
-	)
+	if DEBUG:
+		logging.info(
+			f"Mailstats finished at {finish_time.strftime('%Y-%m-%d %H:%M:%S')}"+f" Time taken: {duration:.2f} seconds"
+		)
