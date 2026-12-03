@@ -102,16 +102,20 @@ def extract_version(text):
 
 
 # Configure logging
-log_dir_path = "/var/log/mailstats"
-# Check if the directory exists, and create it if it doesn't
-if not os.path.exists(log_dir_path):
-    os.makedirs(log_dir_path)
+log_dir_path = os.environ.get("MAILSTATS_LOG_DIR", "/var/log/mailstats")
+# Check if the directory exists, and create it if it doesn't. If the configured
+# location cannot be written (e.g. unprivileged test runs), fall back to
+# console-only logging rather than aborting at import time.
+_log_handlers = [logging.StreamHandler()]  # Log to console
+try:
+    if not os.path.exists(log_dir_path):
+        os.makedirs(log_dir_path)
+    _log_handlers.append(logging.FileHandler(os.path.join(log_dir_path, "mailstats.log")))
+except Exception:
+    logging.warning(f"Cannot use mailstats log dir {log_dir_path!r}; logging to console only")
 logging.basicConfig(level=logging.INFO,  # Default level of messages to log
                     format='%(asctime)s - %(levelname)s - %(message)s',
-                    handlers=[
-                        logging.StreamHandler(),  # Log to console
-                        logging.FileHandler(log_dir_path+"/mailstats.log")  # Log to a file
-                    ])
+                    handlers=_log_handlers)
 enable_graphs = True; #This could be a DB entry if required.
 # Set to True to print verbose status messages (e.g. run start/completion summary).
 DEBUG = False
@@ -307,6 +311,14 @@ def get_logs_from_Journalctl(date='yesterday'):
                         # Keep original message, just note the issue at debug level
                         logging.debug(f"strip_ansi_codes failed: {se}")
 
+                    # The journal timestamp is a naive UTC datetime; convert it to
+                    # local time so downstream hour-bucketing matches the local
+                    # calendar day (same convention as the log-file parsing).
+                    ts_field = entry.get("__REALTIME_TIMESTAMP")
+                    if isinstance(ts_field, datetime):
+                        entry["__REALTIME_TIMESTAMP"] = (
+                            ts_field.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+                        )
                     logs.append(entry)
             except Exception as e:
                 # Be defensive getting context fields to avoid raising inside logging
@@ -323,11 +335,7 @@ def get_logs_from_Journalctl(date='yesterday'):
 
         # INFO-level diagnostics (visible without --debug): how many entries were
         # retained and their hourly spread, so missing-morning issues are visible.
-        hourly_counts = defaultdict(int)
-        for e in sorted_logs:
-            ts = to_us(e.get("__REALTIME_TIMESTAMP"))
-            if ts is not None:
-                hourly_counts[datetime.fromtimestamp(ts / 1_000_000).hour] += 1
+        hourly_counts = hourly_coverage_counts(sorted_logs)
         #logging.info(f"Collected {len(sorted_logs)} entries for {since_dt.date()} "
         #             f"(scanned {log_count} in-window; hourly: "
         #             f"{dict(sorted(hourly_counts.items()))})")
@@ -344,6 +352,21 @@ def get_logs_from_Journalctl(date='yesterday'):
 # elsewhere in the day are allowed (they are common on quiet mail servers).
 ROTATION_EARLIEST_HOUR = 3    # expect data to start by ~03:00
 ROTATION_LATEST_HOUR = 21     # and continue through ~21:00
+
+def hourly_coverage_counts(entries):
+    """Build {hour: count} for hours 0..23 from journal-style entry dicts.
+
+    Each entry's "__REALTIME_TIMESTAMP" is a naive LOCAL datetime (converted
+    from the journal's naive UTC in get_logs_from_Journalctl), so bucketing is
+    simply the local hour - NOT a re-interpretation through to_us(), which would
+    shift every bucket by the UTC offset on non-UTC hosts.
+    """
+    counts = defaultdict(int)
+    for entry in entries or []:
+        ts = entry.get("__REALTIME_TIMESTAMP")
+        if isinstance(ts, datetime):
+            counts[ts.hour] += 1
+    return counts
 
 def journal_coverage_is_complete(hourly_counts):
     """Return True if the journal appears to cover the full analyzed day."""
@@ -650,7 +673,13 @@ def read_in_relevant_log_file(file_path, analysis_date):
 	ignore_record_count = 0
 	line_count = 0;
 
-	with codecs.open(file_path, 'rb','utf-8', errors='replace') as file:
+	if file_path.endswith('.gz'):
+		import gzip
+		_open_file = lambda: gzip.open(file_path, 'rt', encoding='utf-8', errors='replace')
+	else:
+		_open_file = lambda: codecs.open(file_path, 'rb', 'utf-8', errors='replace')
+
+	with _open_file() as file:
 		try:
 			for Line in file:
 				line_count += 1
@@ -691,16 +720,61 @@ QPSMTPD_LOG_FILES = [
 
 def get_logs_from_files(analysis_date):
 	# Read the qpsmtpd unit logs (and any plain rotated archive) for the given
-	# day, merged and sorted by timestamp. Used as a fallback when the systemd
-	# journal has been rotated and no longer covers the full 24 hours.
+	# day, merged, deduplicated and sorted by timestamp. Used as a fallback when
+	# the systemd journal has been rotated and is missing the day's earliest data.
+	# Returns (entries, total_skip, total_ignored) where skip/ignored are the
+	# aggregate records dropped during file parsing (for diagnostics).
 	entries = []
+	seen = set()
+	total_skip = 0
+	total_ignored = 0
 	for path in QPSMTPD_LOG_FILES:
-		for p in (path, path + ".1"):
+		# Cover the current log plus common rotated archives (.1, and compressed
+		# .gz variants produced when logrotate has compress enabled).
+		for p in (path, path + ".1", path + ".gz", path + ".1.gz"):
 			if os.path.isfile(p):
-				e, _, _ = read_in_relevant_log_file(p, analysis_date)
-				entries.extend(e)
+				e, skip, ignored = read_in_relevant_log_file(p, analysis_date)
+				total_skip += skip
+				total_ignored += ignored
+				for ent in e:
+					key = _dedup_key(ent)
+					if key not in seen:
+						seen.add(key)
+						entries.append(ent)
 	entries.sort(key=lambda e: e["__REALTIME_TIMESTAMP"])
-	return entries
+	return entries, total_skip, total_ignored
+
+def _dedup_key(entry):
+    """Normalize a journal-style entry to a deduplication key.
+
+    Journal timestamps carry microseconds; log-file timestamps are parsed to
+    whole seconds. Collapse to whole seconds so the same qpsmtpd event from the
+    two sources matches, and strip the message so whitespace differences don't
+    defeat dedup.
+    """
+    ts = entry.get("__REALTIME_TIMESTAMP")
+    if isinstance(ts, datetime):
+        ts = ts.replace(microsecond=0)
+    return (ts, (entry.get("MESSAGE") or "").strip())
+
+
+def missing_file_entries(journal_entries, file_entries):
+    """Return the qpsmtpd log-file entries the journal is missing.
+
+    Journal rotation evicts the OLDEST entries, so the journal is only ever
+    missing data from the START of the day. Any log-file entry with a timestamp
+    earlier than the journal's earliest surviving entry must be missing, so we
+    pull in only those - never the overlapping hours. If the journal is empty,
+    every log-file entry is missing.
+    """
+    earliest = None
+    for e in journal_entries or []:
+        ts = e.get("__REALTIME_TIMESTAMP")
+        if isinstance(ts, datetime) and (earliest is None or ts < earliest):
+            earliest = ts
+    if earliest is None:
+        return file_entries
+    return [e for e in file_entries if e["__REALTIME_TIMESTAMP"] < earliest]
 	
 def filter_summary_records(log_entries):
 	# Return just the summary records
@@ -1670,15 +1744,39 @@ if __name__ == "__main__":
 	#log_entries,skip_count,ignored_count = read_in_relevant_log_file(log_file,anaysis_date_obj)
 	log_entries, journal_hourly = get_logs_from_Journalctl(analysis_date)
 	if not journal_coverage_is_complete(journal_hourly):
-		# Heuristic suggests possible rotation; confirm against the log files so we
-		# don't switch/warn on a quiet hour in an otherwise fine journal.
-		file_entries = get_logs_from_files(anaysis_date_obj)
-		if len(file_entries) > len(log_entries):
-			logging.warning(
-				f"Journal coverage incomplete for {analysis_date} - using qpsmtpd log files "
-				f"({len(file_entries)} vs {len(log_entries)} entries)"
-			)
-			log_entries = file_entries
+		# Cheap gate: only touch the log files when the journal looks incomplete.
+		# Rotation evicts the OLDEST entries, so the journal can only be missing
+		# data from the START of the day. Pull in only the log-file entries that
+		# precede the journal's earliest surviving entry - never the overlap.
+		file_entries, file_skip, file_ignored = get_logs_from_files(anaysis_date_obj)
+		missing = missing_file_entries(log_entries, file_entries)
+		if missing:
+			if DEBUG:
+				# Diagnostic: compare journal vs file counts in the hours where BOTH
+				# still have data. If they track closely, the log files are a faithful
+				# recovery source and any recovered-hour shortfall is journal-side loss;
+				# if they diverge, the file path is dropping records. The skip/ignored
+				# counts say whether that divergence is our parser or absent data.
+				journal_earliest = log_entries[0]["__REALTIME_TIMESTAMP"] if log_entries else None
+				first_missing = missing[0]["__REALTIME_TIMESTAMP"]
+				file_hourly = hourly_coverage_counts(file_entries)
+				overlap = {
+					h: (journal_hourly.get(h, 0), file_hourly.get(h, 0))
+					for h in range(24)
+					if journal_hourly.get(h, 0) > 0 and file_hourly.get(h, 0) > 0
+				}
+				logging.warning(
+					f"Journal missing the day's earliest data for {analysis_date} "
+					f"(journal earliest {journal_earliest}; recovering {len(missing)} entries "
+					f"from logs, first at {first_missing})"
+				)
+				logging.info(
+					f"Log-file fidelity: recovered {len(missing)} entries; file parse "
+					f"skipped {file_skip} / ignored {file_ignored} records; "
+					f"journal-vs-file counts per overlapping hour: "
+					f"{dict(sorted(overlap.items()))}"
+				)
+			log_entries = sorted(log_entries + missing, key=lambda e: e["__REALTIME_TIMESTAMP"])
 	logging.debug(f"Found {len(log_entries)} entries in log for for {anaysis_date_obj.strftime('%Y-%m-%d')}")  #Ignored: {ignored_count} skipped: {skip_count}")
 	summary_log_entries,skip_count = filter_summary_records(log_entries)
 	logging.debug(f"Found {len(summary_log_entries)} summary entries and skipped {skip_count} entries")

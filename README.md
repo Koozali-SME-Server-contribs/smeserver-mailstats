@@ -52,3 +52,59 @@ Show list of outstanding bugs:
 - **Proactive Administration**: Set up alerts to stay ahead of potential issues.
 
 For more detailed information, refer to the official [SME Server wiki](https://wiki.contribs.org/Main_Page) and the respective package documentation.
+
+## Journal retention tuning
+
+`mailstats.py` reads qpsmtpd data from the systemd journal. Because the journal
+is a size-limited ring, it progressively evicts its oldest entries as it fills.
+On busy mail servers this can drop the early-morning portion of the previous day
+before the daily run happens, which is why the code falls back to the
+qpsmtpd `.log` files when the journal is missing a day's earliest data.
+
+If you see warnings like:
+
+```
+WARNING - Journal missing the day's earliest data for YYYY-MM-DD ...
+```
+
+the journal is evicting data before a full day is retained. This is governed by
+the journal's size cap (`SystemMaxUse`), not by `MaxRetentionSec`/`MaxFileSec`
+(which are time-based upper bounds). To keep at least the last day:
+
+1. Measure current usage and how far back it goes:
+   ```sh
+   journalctl --disk-usage
+   ```
+2. Estimate the daily rate: `usage × (24 / hours-covered)`.
+3. Set the cap via a drop-in override (leave `journald.conf` untouched):
+   ```sh
+   sudo mkdir -p /etc/systemd/journald.conf.d
+   sudo tee /etc/systemd/journald.conf.d/size.conf >/dev/null <<'EOF'
+   [Journal]
+   SystemMaxUse=8G
+   EOF
+   sudo systemctl restart systemd-journald
+   ```
+   At a typical ~2.5–3 GB/day, `8G` retains roughly three days. Adjust to your
+   measured rate (e.g. `SystemMaxUse` ≈ daily rate × desired days). Optionally
+   pair with `SystemKeepFree=2G` to always leave free space for the rest of the
+   system.
+
+## Diagnostic tool
+
+`journal_vs_log_diff.py` compares the journal against the qpsmtpd log files for
+a given day, reusing the actual parsing routines from `mailstats.py`. It reports
+journal lines missing from the log files and prints a multiplicity histogram so
+you can distinguish genuine data loss from duplicate same-second/same-message
+events being collapsed by the file parser.
+
+```sh
+python3 journal_vs_log_diff.py               # yesterday (default)
+python3 journal_vs_log_diff.py 2026-12-02    # a specific day
+python3 journal_vs_log_diff.py --fuzzy 2026-12-02   # also count near-misses
+python3 journal_vs_log_diff.py --all         # print every unmatched line
+```
+
+It auto-detects `mailstats.py` (`/usr/bin/mailstats.py` on the server, or the
+repo's `root/usr/bin/` locally); use `--mailstats PATH` to point at a specific
+copy. It is a read-only diagnostic and is not part of the RPM build.

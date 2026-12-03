@@ -6,7 +6,7 @@ Summary: Daily mail statistics for SME Server
 %define name smeserver-mailstats
 Name: %{name}
 %define version 11.1
-%define release 20
+%define release 21
 %define full_version %{version}.%{release})
 Version: %{version}
 Release: %{release}%{?dist}
@@ -56,6 +56,10 @@ now=$(date +"%Y-%m-%d %H:%M:%S")
 perl -pi -e 'if (!$done && s/^Mailstats_version *=.*/Mailstats_version = '\''%{full_version}'\'/') { $done = 1 }' $RPM_BUILD_ROOT/usr/bin/mailstats.py
 perl -pi -e 'if (!$done && s/^build_date_time *=.*/build_date_time = "'"$now"'"/) { $done = 1 }' $RPM_BUILD_ROOT/usr/bin/mailstats.py
 
+# Remove Python bytecode caches generated during the build (e.g. by
+# brp-python-bytecompile); rpmbuild would otherwise fail on these unpackaged files.
+find $RPM_BUILD_ROOT -type d -name '__pycache__' -prune -exec rm -rf {} +
+
 /bin/rm -f %{name}-%{version}-filelist
 /sbin/e-smith/genfilelist --file '/etc/mailstats/db.php' 'attr(0640, root, apache)' $RPM_BUILD_ROOT | grep -v "\.pyc" | grep -v "\.pyo"  > %{name}-%{version}-filelist
 
@@ -89,6 +93,10 @@ chmod u+s /usr/bin/journalwrap
 /sbin/ldconfig
 
 %changelog
+* Wed Dec 02 2026 Brian Read <brianr@koozali.org> 11.1-21.sme
+- Recover early-morning mail stats lost to systemd journal rotation by merging qpsmtpd
+-  log files (incl. .gz archives) when the journal lacks the day's earliest data [SME: 13452]
+
 * Thu Nov 26 2026 Brian Read <brianr@koozali.org> 11.1-20.sme
 - Add in po files [SME: 13867]
 
