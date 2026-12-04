@@ -6,7 +6,7 @@ Summary: Daily mail statistics for SME Server
 %define name smeserver-mailstats
 Name: %{name}
 %define version 11.1
-%define release 22
+%define release 23
 %define full_version %{version}.%{release})
 Version: %{version}
 Release: %{release}%{?dist}
@@ -88,11 +88,19 @@ install -Dpm 0755 journalwrap %{buildroot}%{_bindir}/journalwrap
 #gpasswd -d  www systemd-journal
 # and set setuid bit for c wrapper called from log detail web page
 chmod u+s /usr/bin/journalwrap
+# Directory holding the persistent column-visibility state file (created at runtime
+# if missing, but ensure it exists here for a clean first run).
+mkdir -p /var/lib/mailstats
 
 %postun
 /sbin/ldconfig
 
 %changelog
+* Fri Dec 04 2026 Brian Read <brianr@koozali.org> 11.1-23.sme
+- Hide mail-stat columns that have never had data; show a column once it has ever recorded
+-  traffic (state kept in /var/lib/mailstats/column_state.json) and apply the same
+-  visibility to the graphs [SME: 13880]
+
 * Fri Dec 04 2026 Brian Read <brianr@koozali.org> 11.1-22.sme
 - Drill-down details for mail recovered from qpsmtpd log files (journal rotation) now
 -  fall back to reading the qpsmtpd logs by PID; extend journalwrap with a --logs mode

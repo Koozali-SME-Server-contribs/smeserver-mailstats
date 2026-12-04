@@ -59,17 +59,24 @@ For more detailed information, refer to the official [SME Server wiki](https://w
 is a size-limited ring, it progressively evicts its oldest entries as it fills.
 On busy mail servers this can drop the early-morning portion of the previous day
 before the daily run happens, which is why the code falls back to the
-qpsmtpd `.log` files when the journal is missing a day's earliest data.
+qpsmtpd `.log` files when the journal is missing a day's earliest data. This
+recovery applies to the summary table and (via the `journalwrap` helper) to the
+per-transaction drill-down pages too — see [Drill-down pages](#drill-down-pages).
 
-If you see warnings like:
+The daily run detects this automatically and recovers the missing entries from the
+log files. The diagnostic warning that confirms it is only emitted when
+`DEBUG` is enabled in `mailstats.py` (the `DEBUG = False` flag near the top):
 
 ```
 WARNING - Journal missing the day's earliest data for YYYY-MM-DD ...
 ```
 
-the journal is evicting data before a full day is retained. This is governed by
-the journal's size cap (`SystemMaxUse`), not by `MaxRetentionSec`/`MaxFileSec`
-(which are time-based upper bounds). To keep at least the last day:
+To see this warning, set `DEBUG = True` in `mailstats.py` (or run your own
+journal-vs-log comparison with the [Diagnostic tool](#diagnostic-tool)). The
+warning appears when the journal is evicting data before a full day is retained.
+This is governed by the journal's size cap (`SystemMaxUse`), not by
+`MaxRetentionSec`/`MaxFileSec` (which are time-based upper bounds). To keep at
+least the last day:
 
 1. Measure current usage and how far back it goes:
    ```sh
@@ -89,6 +96,38 @@ the journal's size cap (`SystemMaxUse`), not by `MaxRetentionSec`/`MaxFileSec`
    measured rate (e.g. `SystemMaxUse` ≈ daily rate × desired days). Optionally
    pair with `SystemKeepFree=2G` to always leave free space for the rest of the
    system.
+
+## Drill-down pages
+
+The Summary → detail pages (`ShowDetailedLogs.php`) show all log lines for a
+single transaction, identified by its PID. They normally read straight from the
+systemd journal via the setuid `journalwrap` helper. When the journal has
+rotated away that transaction, the page automatically falls back to reading the
+qpsmtpd log files for that PID on the record's date (`journalwrap --logs PID
+YYYY-MM-DD`), so recovered transactions remain fully viewable.
+
+The `journalwrap` binary only ever reads a hardcoded allowlist of qpsmtpd log
+paths (`/var/log/{qpsmtpd,sqpsmtpd,uqpsmtpd}/*.log{,.1,.gz,.1.gz}`) — it never
+accepts a file path from the caller — and it performs strict PID/date
+validation before reading anything. Log files are compressed with gzip via the
+runtime `libz.so.1`; the wrapper is built with a minimal self-declared zlib
+interface, so it builds even where `zlib-devel` is not installed.
+See [SME: 13452](https://bugs.koozali.org/show_bug.cgi?id=13452).
+
+## Column visibility
+
+The main traffic table always shows the structural columns (Count, TOTALS,
+PERCENT) but hides metric columns (WebMail, Local, MailMan, Relay, DMARC, Virus,
+RBL/DNS, Geoip, Non.Conf., Rej.Load, Karma, Del.Spam, Qued.Spam, Ham) until
+they have ever recorded any traffic. A column is shown once it has produced data,
+and stays shown even on days when that particular column is zero.
+
+The "ever seen" record is kept in a small JSON state file (not the database), so
+installs that don't want DB accumulation get stable column display:
+`/var/lib/mailstats/column_state.json`. It can be redirected for testing with the
+`MAILSTATS_COLUMN_STATE_FILE` environment variable. The generated graphs apply
+the same visibility, so hidden columns are omitted from the line/bar/scatter/pie
+views as well. See [SME: 13880](https://bugs.koozali.org/show_bug.cgi?id=13880).
 
 ## Diagnostic tool
 

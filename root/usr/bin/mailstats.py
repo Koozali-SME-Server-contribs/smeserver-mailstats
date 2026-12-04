@@ -165,6 +165,76 @@ PERCENT = TOTALS + 1
 ColTotals = 24
 ColPercent = 25
 
+# ---------------------------------------------------------------------------
+# Column visibility state.
+#
+# Metric columns (WebMail..Ham) are hidden until they have EVER produced data
+# on this system; once seen they stay visible even on days when that column is
+# zero. The "ever seen" record is kept in a small JSON state file (not the DB)
+# so installs that don't want DB accumulation still get stable column display.
+# The structural columns Count / TOTALS / PERCENT are always shown.
+# ---------------------------------------------------------------------------
+ALWAYS_VISIBLE = {Hour, TOTALS, PERCENT}
+METRIC_COLS = list(range(WebMail, Ham + 1))   # 1 .. 14
+
+STATE_FILE_ENV = "MAILSTATS_COLUMN_STATE_FILE"
+DEFAULT_STATE_FILE = "/var/lib/mailstats/column_state.json"
+
+
+def _column_state_path():
+    return os.environ.get(STATE_FILE_ENV, DEFAULT_STATE_FILE)
+
+
+def load_column_state():
+    """Return {column_index: ever_seen}. A missing/unreadable file => {}."""
+    path = _column_state_path()
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+        if isinstance(data, dict):
+            return {int(k): bool(v) for k, v in data.items()}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def save_column_state(state):
+    path = _column_state_path()
+    try:
+        directory = os.path.dirname(path)
+        if directory and not os.path.isdir(directory):
+            os.makedirs(directory, exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(state, fh, indent=2, sort_keys=True)
+        os.replace(tmp, path)
+    except OSError as e:
+        logging.warning("Cannot write column state file %s: %s", path, e)
+
+
+def refresh_column_state(columnCounts_2d):
+    """Mark metric columns that are non-zero today as ever-seen and persist."""
+    state = load_column_state()
+    changed = False
+    for col in METRIC_COLS:
+        if columnCounts_2d[ColTotals][col] > 0 and not state.get(col):
+            state[col] = True
+            changed = True
+    if changed:
+        save_column_state(state)
+    return state
+
+
+def active_columns_mask(state):
+    """Boolean mask aligned with columnHeaders: True = column is displayed."""
+    return [i in ALWAYS_VISIBLE or bool(state.get(i)) for i in range(len(columnHeaders))]
+
+
+def filter_graph_data(data_dict, active_mask):
+    """Drop inactive metric columns from graph data (keeps the 'Time' key)."""
+    keep = ["Time"] + [columnHeaders[i] for i in METRIC_COLS if active_mask[i]]
+    return [{k: row[k] for k in keep} for row in data_dict]
+
 def strip_ansi_codes(text):
     ansi_escape = re.compile(r'\x1b\[[0-9;]*m')
     return ansi_escape.sub('', text)
@@ -2096,6 +2166,11 @@ if __name__ == "__main__":
 	columnCounts_2d[ColTotals][PERCENT] = '100%'
 	columnCounts_2d[ColPercent][TOTALS] = '100%'
 	
+	# Determine which metric columns have ever produced data (persisted state)
+	# and build the visibility mask shared by the table template and the graphs.
+	column_state = refresh_column_state(columnCounts_2d)
+	active_columns = active_columns_mask(column_state)
+	
 	#other stats
 	emailperhour = (totalexamined / 24)
 	if not spamqueuedcount == 0:
@@ -2210,10 +2285,11 @@ if __name__ == "__main__":
 		# json.dump(columnHeaders, json_file)
 
 	if enable_graphs:
-		create_graph(columnCounts_2d_dict, "line", html_page_dir+"line_graph_"+analysis_date+".png",analysis_date)
-		create_graph(columnCounts_2d_dict, "bar", html_page_dir+"bar_graph_"+analysis_date+".png",analysis_date)
-		create_graph(columnCounts_2d_dict, "scatter", html_page_dir+"scatter_graph_"+analysis_date+".png",analysis_date)
-		create_graph(columnCounts_2d_dict, "pie", html_page_dir+"pie_chart_"+analysis_date+".png",analysis_date)
+		graph_dict = filter_graph_data(columnCounts_2d_dict, active_columns)
+		create_graph(graph_dict, "line", html_page_dir+"line_graph_"+analysis_date+".png",analysis_date)
+		create_graph(graph_dict, "bar", html_page_dir+"bar_graph_"+analysis_date+".png",analysis_date)
+		create_graph(graph_dict, "scatter", html_page_dir+"scatter_graph_"+analysis_date+".png",analysis_date)
+		create_graph(graph_dict, "pie", html_page_dir+"pie_chart_"+analysis_date+".png",analysis_date)
 
 	#Now apply the results to the chameleon template - main table
 	# Path to the template file
@@ -2239,7 +2315,8 @@ if __name__ == "__main__":
 										NextDate=next_date_str,
 										DomainName=DomainName,
 										SystemName=SystemName,
-										enable_graphs=enable_graphs
+										enable_graphs=enable_graphs,
+										active_columns=active_columns
 										)
 		except Exception as e:
 			logging.error(f"Chameleon template Exception {e}")
@@ -2329,7 +2406,8 @@ if __name__ == "__main__":
 											NextDate=next_date_str,
 											DomainName=DomainName,
 											SystemName=SystemName,
-											enable_graphs=False
+											enable_graphs=False,
+											active_columns=active_columns
 											)
 			except Exception as e:
 				logging.error(f"Chameleon template Exception {e}")
