@@ -60,7 +60,7 @@ try {
 
 // Fetch the record and extract PID from JSON logData
 try {
-    $stmt = $conn->prepare('SELECT id, logData FROM SummaryLogs WHERE id = ?');
+    $stmt = $conn->prepare('SELECT id, Date, logData FROM SummaryLogs WHERE id = ?');
     $stmt->bind_param('i', $id);
     $stmt->execute();
     $res = $stmt->get_result();
@@ -78,6 +78,7 @@ if (!$row) {
 }
 
 $logData = $row['logData'];
+$date = isset($row['Date']) ? $row['Date'] : null;
 $pid = null;
 $data = json_decode($logData, true, 512, JSON_INVALID_UTF8_SUBSTITUTE);
 if (is_array($data)) {
@@ -122,10 +123,11 @@ function getJournalByPidViaFFI(int $pid): ?string {
     }
 }
 
-function getJournalByPidViaExec(int $pid): ?string {
-    // Fallback to an external wrapper binary (must be safe and not use shell)
-    $cmd = WRAPPER_BIN . ' ' . (string)$pid;
-
+/**
+ * Run the setuid journal/log wrapper safely (no shell) and return its stdout,
+ * or null on a hard failure (could not start / torn down by timeout or cap).
+ */
+function runWrapper(string $cmd): ?string {
     $descriptorspec = [
         0 => ['pipe', 'r'],
         1 => ['pipe', 'w'],
@@ -135,7 +137,7 @@ function getJournalByPidViaExec(int $pid): ?string {
     $proc = proc_open($cmd, $descriptorspec, $pipes, null, null, ['bypass_shell' => true]);
 
     if (!\is_resource($proc)) {
-        error_log('Failed to start journal wrapper binary');
+        error_log('Failed to start wrapper binary: ' . $cmd);
         return null;
     }
 
@@ -200,16 +202,35 @@ function getJournalByPidViaExec(int $pid): ?string {
     $exitCode = proc_close($proc);
 
     if ($exitCode !== 0 && $stderr !== '') {
-        error_log('journal wrapper stderr: ' . $stderr);
+        error_log('wrapper stderr: ' . $stderr);
     }
 
     return $stdout;
+}
+
+function getJournalByPidViaExec(int $pid): ?string {
+    // Fallback to an external wrapper binary (must be safe and not use shell)
+    return runWrapper(WRAPPER_BIN . ' ' . (string)$pid);
+}
+
+function getLogsByPidViaExec(int $pid, string $date): ?string {
+    // Read the qpsmtpd log files for this PID on the given date. Used when the
+    // journal has nothing for the PID (transaction recovered from the log files).
+    return runWrapper(WRAPPER_BIN . ' --logs ' . (string)$pid . ' ' . $date);
 }
 
 $logs = getJournalByPidViaFFI($pid);
 if ($logs === null) {
     $logs = getJournalByPidViaExec($pid);
 }
+
+// The journal may legitimately have nothing for this PID when the transaction
+// was recovered from the qpsmtpd log files (journal rotation evicted the data).
+// Fall back to reading the log files for that PID on the record's date.
+if ($logs !== null && trim($logs) === '' && !empty($date)) {
+    $logs = getLogsByPidViaExec($pid, (string)$date);
+}
+
 if ($logs === null) {
     http_response_code(500);
     exit('Unable to read journal for this PID');

@@ -6,7 +6,7 @@ Summary: Daily mail statistics for SME Server
 %define name smeserver-mailstats
 Name: %{name}
 %define version 11.1
-%define release 21
+%define release 22
 %define full_version %{version}.%{release})
 Version: %{version}
 Release: %{release}%{?dist}
@@ -93,6 +93,11 @@ chmod u+s /usr/bin/journalwrap
 /sbin/ldconfig
 
 %changelog
+* Fri Dec 04 2026 Brian Read <brianr@koozali.org> 11.1-22.sme
+- Drill-down details for mail recovered from qpsmtpd log files (journal rotation) now
+-  fall back to reading the qpsmtpd logs by PID; extend journalwrap with a --logs mode
+-  (incl. .gz archives) so those transactions can still be shown [SME: 13452]
+
 * Wed Dec 02 2026 Brian Read <brianr@koozali.org> 11.1-21.sme
 - Recover early-morning mail stats lost to systemd journal rotation by merging qpsmtpd
 -  log files (incl. .gz archives) when the journal lacks the day's earliest data [SME: 13452]
