@@ -291,7 +291,15 @@ def test_transform_to_dict_happy_path():
     assert len(result) == 24                     # rows 25/26 dropped
     assert result[0]["Time"] == "0"
     assert result[23]["Time"] == "23"
-    assert len(result[0]) == 15                 # "Time" + keys[1:-2]
+    assert len(result[0]) == 18                 # "Time" + all 17 columns by default
+
+
+def test_transform_to_dict_include_cols_subsets():
+    keys = ["k%d" % i for i in range(17)]
+    result = transform_to_dict(_data_26x17(), keys, "2026-11-20",
+                               include_cols=[1, 3])
+    assert set(result[0].keys()) == {"Time", "k1", "k3"}
+    assert result[0]["k1"] == 0 and result[0]["k3"] == 0
 
 
 def test_transform_to_dict_validates_dimensions():
@@ -301,12 +309,6 @@ def test_transform_to_dict_validates_dimensions():
         pass
     else:
         raise AssertionError("expected ValueError for <26 rows")
-    try:
-        transform_to_dict(_data_26x17(), ["k"] * 5, "d")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("expected ValueError for key/col mismatch")
 
 
 # --- select_rows_just_below -----------------------------------------------

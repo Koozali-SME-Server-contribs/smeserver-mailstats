@@ -129,6 +129,91 @@ installs that don't want DB accumulation get stable column display:
 the same visibility, so hidden columns are omitted from the line/bar/scatter/pie
 views as well. See [SME: 13880](https://bugs.koozali.org/show_bug.cgi?id=13880).
 
+## Security stats (Fail2ban / Crowdsec)
+
+Two extra columns on the **left** of the traffic table, `Fail2ban` and
+`Crowdsec`, count security events rather than email traffic. They are visually
+distinguished (shaded, with a left border, and a tooltip noting they are
+security events), and they **never** contribute to the email `Count`,
+`TOTALS`, or `PERCENT` figures. Like the email metric columns, they are hidden
+until they have ever recorded data, and stay visible thereafter.
+
+Data is read from the dedicated log files (not the journal):
+
+- **Fail2ban** — `/var/log/fail2ban/daemon.log` (fallback `/var/log/fail2ban.log`,
+  plus `.1/.gz` archives). Only `Ban` events are counted; the attack type is the
+  jail name (`sshd`, `postfix`, …).
+- **Crowdsec** — `/var/log/crowdsec.log` (fallback
+  `/var/log/crowdsec/crowdsec.log`, plus archives). Only the *decision/ban*
+  lines (the ones ending `: <duration> ban on Ip …`) are counted; plain "alert"
+  lines are ignored. The attack type is the scenario (`crowdsecurity/…`).
+
+Two league tables are added below the main traffic table: **Fail2ban attacks
+(by jail)** and **Crowdsec attacks (by scenario)**.
+
+Graphs: the Fail2ban and Crowdsec columns are shown on the line, bar and
+scatter graphs, but are **excluded from the pie chart** (a share-of-total
+chart, where mixing non-email counts would distort percentages).
+
+This feature can be disabled with the `mailstats` config key `EnableSecurityStats`
+(default `yes`); when disabled the columns and league tables are hidden.
+
+The security parsers are covered by `tests/test_security_events.py`.
+
+## Unit tests
+
+A small test suite lives in `tests/`. It has no third-party runtime
+dependencies and can be run with either plain Python or pytest:
+
+```sh
+python3 tests/test_mailstats_functions.py    # pure-logic functions
+python3 tests/test_mailstats_journal.py      # journal-rotation helpers
+python3 tests/test_column_visibility.py       # column-visibility state
+python3 tests/test_security_events.py         # Fail2ban / Crowdsec parsers
+python3 tests/test_journalwrap_logs.py        # journalwrap --logs fallback
+# or all at once:
+pytest tests/
+```
+
+Most suites do **not** import `mailstats.py` directly. The module pulls in
+heavy, optional imports (`chameleon`, `pymysql`, `systemd.journal`,
+`matplotlib`, …) and writes to `/var/log` at import time, so the tests load
+only the specific constants/functions under test via `ast` and execute them in
+a controlled namespace. This keeps them dependency-light and runnable in a
+plain Python environment. Each Python test file also works as a standalone
+script (its `_run_all()` runner prints `PASS`/`FAIL` per test and exits
+non-zero on any failure).
+
+- **test_mailstats_functions.py** — the main pure-logic routines from
+  `mailstats.py`: version extraction, ANSI stripping, timestamp splitting,
+  syslog/config entity parsing, private-IP detection, summary-record filtering,
+  log sorting, table transforms (`transform_to_dict`, `select_rows_just_below`),
+  string/duration helpers, blacklist/email helpers, PHP config parsing, and file
+  readers.
+- **test_mailstats_journal.py** — the journal-rotation helpers
+  (`journal_coverage_is_complete`, `hourly_coverage_counts`,
+  `missing_file_entries`, `read_in_relevant_log_file`, `get_logs_from_files`),
+  covering full-day/quiet-gap detection, local-hour bucketing, and missing-entry
+  recovery from plain and gzip log archives.
+- **test_column_visibility.py** — the column-visibility state machine
+  (`load_column_state`, `save_column_state`, `refresh_column_state`,
+  `active_columns_mask`, `filter_graph_data`): fresh-install hiding, seen-column
+  persistence, zero-day stability, legacy state migration, and graph filtering
+  (including pie-chart exclusion of security columns).
+- **test_security_events.py** — the Fail2ban/Crowdsec parsers
+  (`read_fail2ban_log`, `read_crowdsec_log`): ban-only counting, per-jail /
+  per-scenario attack types, day filtering, and a real production `crowdsec.log`
+  sample set.
+- **test_journalwrap_logs.py** — exercises the setuid `journalwrap` helper's
+  `--logs` fallback by compiling the committed C test harness
+  (`tests/journalwrap_log_harness.c`) against `journalwrap.c` with a temporary
+  log directory baked in, writing sample qpsmtpd syslog files (plain and gzip),
+  and checking that `--logs <pid> <date>` returns the right transaction lines in
+  chronological order. It validates PID/date matching, cross-archive ordering,
+  empty results, and rejection of invalid input. This suite requires a C
+  toolchain (`cc`/`gcc`) and `libsystemd`; if none is available the tests are
+  skipped automatically.
+
 ## Diagnostic tool
 
 `journal_vs_log_diff.py` compares the journal against the qpsmtpd log files for
