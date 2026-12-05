@@ -4,8 +4,21 @@ table {
 }
 
 
-tr.row-total, tr.row-percent , td.col-15, td.col-16 {
+tr.row-total, tr.row-percent , td.col-17, td.col-18 {
     font-weight: bold;
+}
+
+/* Fail2ban / Crowdsec security columns: cells are shaded with a left border to
+   mark them as security events rather than email traffic; the header keeps the
+   same background as the other column headers (darkgrey / #a9a9a9). */
+td.col-sec {
+    background-color: #f0f0f8;
+    border-left: 3px solid #8c8c8c;
+}
+th.col-sec {
+    background-color: #a9a9a9;
+    border-left: 3px solid #8c8c8c;
+    text-align: center;
 }
 
 table {
@@ -169,46 +182,58 @@ p.cssvalid,p.htmlvalid {float:left;margin-right:20px}
     box-sizing: border-box; /* Adjust size calculations to include padding and borders */
 }
 
-.Incoming, .Junk, .Geoip, .Qpsmtpd, .Viruses, .Blacklist {
-    flex: 0 1 calc(25% - 20px); /* Each table will take 25% of the width minus margins */
-    margin: 10px; /* Margin for spacing */
-    box-sizing: border-box; /* Include padding and border in the element's total width and height */
-}
-
-/* Ensure tables adapt on smaller screens */
-/* Default styling for large screens (5 columns) */
-.Incoming, .Junk, .Geoip, .Qpsmtpd, .Viruses, .Blacklist {
-    flex: 0 1 calc(20% - 20px); /* 20% width for 5 columns */
+/* League tables: let each table keep its natural width and GROW to spread out
+   and fill the row, rather than being compressed into fixed-size boxes (which
+   causes overlap / clipping / awkward wrapping). Shrink is disabled so tables
+   are never squeezed below their content width, and a minimum width keeps them
+   readable. */
+.Incoming, .Junk, .Geoip, .Qpsmtpd, .Viruses, .Blacklist,
+.Fail2ban, .Crowdsec {
+    flex: 1 0 22%;
+    min-width: 280px;
     margin: 10px;
     box-sizing: border-box;
 }
 
-/* 4 columns layout */
-@media (max-width: 1600px) {
-    .Incoming, .Junk, .Geoip, .Qpsmtpd, .Viruses, .Blacklist {
-        flex: 0 1 calc(25% - 20px); /* 25% width for 4 columns */
-    }
+/* Let each table stretch to fill its box so the row reads as a filled grid
+   with no large empty areas. Normal column layout (no table-layout: fixed) so
+   columns expand proportionally rather than becoming equal/narrow. */
+.table-container .bordercollapse {
+    width: 100%;
 }
 
-/* 3 columns layout */
-@media (max-width: 1200px) {
-    .Incoming, .Junk, .Geoip, .Qpsmtpd, .Viruses, .Blacklist {
-        flex: 0 1 calc(33.333% - 20px); /* 33.333% width for 3 columns */
+/* 3 columns-ish layout */
+@media (max-width: 1600px) {
+    .Incoming, .Junk, .Geoip, .Qpsmtpd, .Viruses, .Blacklist,
+    .Fail2ban, .Crowdsec {
+        flex: 1 0 30%;
     }
 }
 
 /* 2 columns layout */
-@media (max-width: 600px) {
-    .Incoming, .Junk, .Geoip, .Qpsmtpd, .Viruses, .Blacklist {
-        flex: 0 1 calc(50% - 20px); /* 50% width for 2 columns */
+@media (max-width: 1200px) {
+    .Incoming, .Junk, .Geoip, .Qpsmtpd, .Viruses, .Blacklist,
+    .Fail2ban, .Crowdsec {
+        flex: 1 0 46%;
     }
 }
 
-/* 1 column layout for mobile */
-@media (max-width: 300px) {
-    .Incoming, .Junk, .Geoip, .Qpsmtpd, .Viruses, .Blacklist{
-        flex: 0 1 100%; /* 100% width for 1 column */
+/* Stack on mobile */
+@media (max-width: 700px) {
+    .Incoming, .Junk, .Geoip, .Qpsmtpd, .Viruses, .Blacklist,
+    .Fail2ban, .Crowdsec {
+        flex: 1 0 100%;
+        min-width: 0;
     }
+}
+
+/* Security league-table headings: let them wrap onto two lines so they fit the
+   narrow column without overflowing, but keep the default h2 font/weight/size
+   (same as the other league tables). */
+.Fail2ban h2, .Crowdsec h2 {
+    word-break: break-word;
+    overflow-wrap: break-word;
+    white-space: normal;
 }
 
 /* Taken from inline in the chameleon templates */

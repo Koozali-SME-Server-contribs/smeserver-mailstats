@@ -144,7 +144,9 @@ template_dir = data_file_path+"/opt/mailstats/templates/"
 logs_dir = data_file_path+"/opt/mailstats/logs/"
 
 # Column numbering (easy to renumber or add one in)
-Hour = 0
+Fail2Ban = 0
+CrowdSec = Fail2Ban + 1
+Hour = CrowdSec + 1
 WebMail = Hour + 1
 Local = WebMail + 1
 MailMan = Local + 1
@@ -168,17 +170,21 @@ ColPercent = 25
 # ---------------------------------------------------------------------------
 # Column visibility state.
 #
-# Metric columns (WebMail..Ham) are hidden until they have EVER produced data
-# on this system; once seen they stay visible even on days when that column is
-# zero. The "ever seen" record is kept in a small JSON state file (not the DB)
-# so installs that don't want DB accumulation still get stable column display.
-# The structural columns Count / TOTALS / PERCENT are always shown.
+# Metric columns (WebMail..Ham) plus the Fail2ban/Crowdsec security columns are
+# hidden until they have EVER produced data on this system; once seen they stay
+# visible even on days when that column is zero. The "ever seen" record is kept
+# in a small JSON state file (not the DB) so installs that don't want DB
+# accumulation still get stable column display. The structural columns
+# Count / TOTALS / PERCENT are always shown (Hour is a row label, not a metric).
 # ---------------------------------------------------------------------------
 ALWAYS_VISIBLE = {Hour, TOTALS, PERCENT}
-METRIC_COLS = list(range(WebMail, Ham + 1))   # 1 .. 14
+EMAIL_METRIC_COLS = list(range(WebMail, Ham + 1))          # 3 .. 16
+SECURITY_COLS = [Fail2Ban, CrowdSec]                       # 0, 1
+METRIC_COLS = SECURITY_COLS + EMAIL_METRIC_COLS
 
 STATE_FILE_ENV = "MAILSTATS_COLUMN_STATE_FILE"
 DEFAULT_STATE_FILE = "/var/lib/mailstats/column_state.json"
+STATE_VERSION = 2   # bumped when column indices change; triggers state migration
 
 
 def _column_state_path():
@@ -186,13 +192,32 @@ def _column_state_path():
 
 
 def load_column_state():
-    """Return {column_index: ever_seen}. A missing/unreadable file => {}."""
+    """Return {column_index: ever_seen}. A missing/unreadable file => {}.
+
+    State written before v2 used the pre-security column numbering; two columns
+    were prepended to the left, so a legacy key k (1..14, an email metric) maps
+    to k+2. A missing/unknown version is treated as legacy and migrated.
+    """
     path = _column_state_path()
     try:
         with open(path) as fh:
             data = json.load(fh)
-        if isinstance(data, dict):
-            return {int(k): bool(v) for k, v in data.items()}
+        if not isinstance(data, dict):
+            return {}
+        version = data.pop("__version__", 1)
+        state = {}
+        for k, v in data.items():
+            try:
+                state[int(k)] = bool(v)
+            except (TypeError, ValueError):
+                continue
+        if version < STATE_VERSION:
+            migrated = {}
+            for k, v in state.items():
+                migrated[k + 2 if 1 <= k <= 14 else k] = v
+            state = migrated
+            save_column_state(state)
+        return state
     except (OSError, ValueError):
         pass
     return {}
@@ -205,15 +230,18 @@ def save_column_state(state):
         if directory and not os.path.isdir(directory):
             os.makedirs(directory, exist_ok=True)
         tmp = path + ".tmp"
+        # JSON object keys are strings; keep every key a string so sort_keys works.
+        payload = {str(k): bool(v) for k, v in state.items()}
+        payload["__version__"] = STATE_VERSION
         with open(tmp, "w") as fh:
-            json.dump(state, fh, indent=2, sort_keys=True)
+            json.dump(payload, fh, indent=2, sort_keys=True)
         os.replace(tmp, path)
     except OSError as e:
         logging.warning("Cannot write column state file %s: %s", path, e)
 
 
 def refresh_column_state(columnCounts_2d):
-    """Mark metric columns that are non-zero today as ever-seen and persist."""
+    """Mark metric/security columns that are non-zero today as ever-seen."""
     state = load_column_state()
     changed = False
     for col in METRIC_COLS:
@@ -230,9 +258,15 @@ def active_columns_mask(state):
     return [i in ALWAYS_VISIBLE or bool(state.get(i)) for i in range(len(columnHeaders))]
 
 
-def filter_graph_data(data_dict, active_mask):
-    """Drop inactive metric columns from graph data (keeps the 'Time' key)."""
-    keep = ["Time"] + [columnHeaders[i] for i in METRIC_COLS if active_mask[i]]
+def filter_graph_data(data_dict, active_mask, col_set=None):
+    """Keep only active columns in `col_set` from graph data (retains Time).
+
+    `col_set` defaults to all metric/security columns. Use it to exclude the
+    security columns from a particular graph (e.g. the pie chart).
+    """
+    if col_set is None:
+        col_set = METRIC_COLS
+    keep = ["Time"] + [columnHeaders[i] for i in col_set if active_mask[i]]
     return [{k: row[k] for k in keep} for row in data_dict]
 
 def strip_ansi_codes(text):
@@ -447,40 +481,33 @@ def journal_coverage_is_complete(hourly_counts):
     latest = max(hours_with_data)
     return earliest <= ROTATION_EARLIEST_HOUR and latest >= ROTATION_LATEST_HOUR
 
-def transform_to_dict(data, keys, iso_date):
+def transform_to_dict(data, keys, iso_date, include_cols=None):
     """
-    Transforms a 26x17 list of lists into a list of dictionaries with specified keys.
+    Transforms a 26xN list of lists into a list of dictionaries with specified keys.
 
     Args:
-        data (list): A 26x17 list of lists.
+        data (list): A 26xN list of lists.
         keys (list): A 1D array specifying the keys for the dictionaries.
         iso_date (str): A date in ISO format to prepend to each row number.
+        include_cols (list, optional): Column indices to carry into the graph
+            data. Defaults to every column. Structural columns (Count, TOTALS,
+            PERCENT) are normally excluded by the caller.
 
-    Returns:get_JSOON
+    Returns:
         list: A list of dictionaries with transformed data.
     """
-    # Validate input dimensions
     if len(data) != 26:
         raise ValueError("Input data must have 26 rows.")
-    if len(keys) != len(data[0]):  # Account for the new column
-        raise ValueError(f"Keys must match the number of columns after transformation {len(keys)} {len(data[0])}")
-    
-    # Remove rows 25 and 26
+    if include_cols is None:
+        include_cols = list(range(len(keys)))
+
     filtered_data = data[:24]
-    
-    # and same for keys
-    modified_keys = keys[1:-2]
-
-    # Add new column with ISO date and row number
-    transformed_data = []
+    result = []
     for i, row in enumerate(filtered_data):
-        new_column_value = f"{i}"  #f"{iso_date},{i}"
-        transformed_row = [new_column_value] + row[1:-2]  # Remove first and last two columns
-        transformed_data.append(transformed_row)
-
-    # Convert each row into a dictionary using supplied keys
-    result = [dict(zip(["Time"] + modified_keys, row)) for row in transformed_data]
-
+        d = {"Time": f"{i}"}
+        for c in include_cols:
+            d[keys[c]] = row[c]
+        result.append(d)
     return result
 
 
@@ -863,6 +890,140 @@ def sort_log_entries(log_entries):
 	# and return a dictionary
 	sorted_dict = {entry['__REALTIME_TIMESTAMP']: entry['MESSAGE'] for entry in sorted_entries}
 	return sorted_dict
+
+# ---------------------------------------------------------------------------
+# Security-event readers (Fail2ban / Crowdsec).
+#
+# These are NOT email traffic: they are counted into their own columns and are
+# excluded from the email Count / TOTALS / PERCENT figures. Each event is a
+# dict: {ts (local naive datetime), source, attack_type, ip}.
+# ---------------------------------------------------------------------------
+# Log file locations. Each entry is tried in order (the first existing file is
+# read), and each is also expanded to its .1/.gz/.1.gz rotation variants.
+# Different distros/versions place these differently, so both the package
+# default and the SME config layout are listed.
+FAIL2BAN_LOG_FILES = [
+    '/var/log/fail2ban/daemon.log',
+    '/var/log/fail2ban.log',
+]
+CROWDSEC_LOG_FILES = [
+    '/var/log/crowdsec.log',
+    '/var/log/crowdsec/crowdsec.log',
+]
+
+# fail2ban.log/daemon.log line. The component name is space-padded to a fixed
+# width in daemon.log (e.g. "fail2ban.filter         [1553]"), so allow any run
+# of whitespace before the [PID]. Example Ban line:
+#   2026-12-04 03:00:01,123 fail2ban.actions [12345]: NOTICE [sshd] Ban 1.2.3.4
+#   2026-12-04 03:00:01,123 fail2ban.actions  [12345]: NOTICE [sshd] Ban 1.2.3.4
+_FAIL2BAN_LINE = re.compile(
+    r"^(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+ "
+    r"fail2ban\.\w+\s+\[\d+\]: \S+\s+\[(?P<jail>[^\]]+)\] "
+    r"(?P<action>Ban|Unban|Found|Restore|Start|Stop|Banned)\s+"
+    r"(?P<ip>[0-9a-fA-F.:]+)"
+)
+
+# crowdsec.log ban/decision line:
+#   time="2026-12-03T17:02:46Z" level=info msg="(a02...Q/crowdsec)
+#     crowdsecurity/dovecot-spam by ip 74.91.162.166 (US/0) : 4h ban on Ip ..."
+_CROWDSEC_BAN_LINE = re.compile(
+    r'^time="(?P<ts>[^"]+)" level=\w+ msg="\([^)]*\) '
+    r"(?P<scenario>\S+) by ip (?P<ip>[0-9a-fA-F.:]+) \([^)]*\) : "
+    r".* ban on Ip [0-9a-fA-F.:]+\""
+)
+
+
+def _expand_log_paths(base_paths):
+    """Existing variants of each base log path: current, .1, .gz, .1.gz."""
+    paths = []
+    for base in base_paths:
+        for p in (base, base + ".1", base + ".gz", base + ".1.gz"):
+            if os.path.isfile(p):
+                paths.append(p)
+    return paths
+
+
+def _iso_to_local(s):
+    """Parse an ISO-8601 timestamp (Z or +offset) into a local naive datetime."""
+    s = (s or "").strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+0000"
+    for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S.%f%z"):
+        try:
+            dt = datetime.strptime(s, fmt)
+            return dt.astimezone().replace(tzinfo=None)
+        except ValueError:
+            continue
+    return None
+
+
+def read_fail2ban_log(path, analysis_date):
+    """Parse Ban events from one fail2ban.log file for the given day."""
+    events = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                m = _FAIL2BAN_LINE.match(line)
+                if not m:
+                    continue
+                if m.group("action") != "Ban":
+                    continue
+                try:
+                    ts = datetime.strptime(m.group("ts"), "%Y-%m-%d %H:%M:%S")
+                except ValueError:
+                    continue
+                if ts.date() != analysis_date.date():
+                    continue
+                events.append({
+                    "ts": ts,
+                    "source": "fail2ban",
+                    "attack_type": m.group("jail"),
+                    "ip": m.group("ip"),
+                })
+    except OSError:
+        pass
+    return events
+
+
+def read_crowdsec_log(path, analysis_date):
+    """Parse ban/decision events from one crowdsec.log file for the given day."""
+    events = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                m = _CROWDSEC_BAN_LINE.search(line)
+                if not m:
+                    continue
+                ts = _iso_to_local(m.group("ts"))
+                if ts is None or ts.date() != analysis_date.date():
+                    continue
+                events.append({
+                    "ts": ts,
+                    "source": "crowdsec",
+                    "attack_type": m.group("scenario"),
+                    "ip": m.group("ip"),
+                })
+    except OSError:
+        pass
+    return events
+
+
+def get_fail2ban_events(analysis_date):
+    events = []
+    for path in _expand_log_paths(FAIL2BAN_LOG_FILES):
+        events.extend(read_fail2ban_log(path, analysis_date))
+    events.sort(key=lambda e: e["ts"])
+    return events
+
+
+def get_crowdsec_events(analysis_date):
+    events = []
+    for path in _expand_log_paths(CROWDSEC_LOG_FILES):
+        events.extend(read_crowdsec_log(path, analysis_date))
+    events.sort(key=lambda e: e["ts"])
+    return events
 	
 def parse_data(data):
 	# Split data string into parts and map to named fields.
@@ -1719,6 +1880,7 @@ if __name__ == "__main__":
 	EmailPort = int(get_value(ConfigDB,"mailstats","EmailPort","25"))
 	EMailSMTPUser = get_value(ConfigDB,"mailstats","EmailUser")   					#None = default => no authenticatioon needed
 	EMailSMTPPassword = get_value(ConfigDB,"mailstats","EmailPassword")
+	enable_security_stats = get_value(ConfigDB, "mailstats", "EnableSecurityStats", "yes") == "yes"
 	
 	BadCountries = get_value(ConfigDB,"qpsmtpd","BadCountries")
 	
@@ -1855,9 +2017,11 @@ if __name__ == "__main__":
 	#print(f"{sorted_log_dict}")
 	#quit(1)
 
-	columnHeaders = ['Count','WebMail','Local','MailMan','Relay','DMARC','Virus','RBL/DNS','Geoip.','Non.Conf.','Rej.Load','Karma','Del.Spam','Qued.Spam?','  Ham','TOTALS','PERCENT']
+	columnHeaders = ['Fail2ban','Crowdsec','Count','WebMail','Local','MailMan','Relay','DMARC','Virus','RBL/DNS','Geoip.','Non.Conf.','Rej.Load','Karma','Del.Spam','Qued.Spam?','  Ham','TOTALS','PERCENT']
 	# dict for each colum identifying plugin that increments count
-	columnPlugin = [''] * 17
+	columnPlugin = [''] * len(columnHeaders)
+	columnPlugin[Fail2Ban] = []
+	columnPlugin[CrowdSec] = []
 	columnPlugin[Hour] = [] 
 	columnPlugin[WebMail] = []
 	columnPlugin[Local] = [] 
@@ -1885,6 +2049,8 @@ if __name__ == "__main__":
 	
 	virus_pattern = re.compile(r"Virus found: (.*)")
 	found_viruses = defaultdict(int)
+	found_fail2ban_jails = defaultdict(int)
+	found_crowdsec_scenarios = defaultdict(int)
 	
 	recipients_found = []
 	
@@ -2145,6 +2311,21 @@ if __name__ == "__main__":
 				
 	if count_ignored_mailstats > 0:
 		logging.debug(f"Ignored {count_ignored_mailstats} mailstats emails")
+
+	# Security events (Fail2ban / Crowdsec). These populate their own columns and
+	# are excluded from the email Count / TOTALS / PERCENT figures above. They are
+	# only read when the feature is enabled, and a missing log file yields zero
+	# events (so the column stays hidden until real data appears).
+	if enable_security_stats:
+		for ev in get_fail2ban_events(anaysis_date_obj) + get_crowdsec_events(anaysis_date_obj):
+			col = Fail2Ban if ev["source"] == "fail2ban" else CrowdSec
+			columnCounts_2d[ev["ts"].hour][col] += 1
+			columnCounts_2d[ColTotals][col] += 1
+			if ev["source"] == "fail2ban":
+				found_fail2ban_jails[ev["attack_type"]] += 1
+			else:
+				found_crowdsec_scenarios[ev["attack_type"]] += 1
+
 	# Compute percentages
 	total_Count  = columnCounts_2d[ColTotals][TOTALS]
 	#Column of percentages
@@ -2154,8 +2335,12 @@ if __name__ == "__main__":
 		else:
 			percentage_of_total = f"{round(round(columnCounts_2d[row][TOTALS] / total_Count,4) * 100,1)}%"
 		columnCounts_2d[row][PERCENT] = percentage_of_total
-	#Row of percentages
-	for col in range(TOTALS):
+	#Row of percentages (email metric columns only; security columns have no
+	# meaningful percentage of email volume, so their cells are shown as '-')
+	for col in range(PERCENT):
+		if col in (Fail2Ban, CrowdSec):
+			columnCounts_2d[ColPercent][col] = '-'
+			continue
 		if total_Count == 0:
 			percentage_of_total = 0
 		else:
@@ -2170,6 +2355,9 @@ if __name__ == "__main__":
 	# and build the visibility mask shared by the table template and the graphs.
 	column_state = refresh_column_state(columnCounts_2d)
 	active_columns = active_columns_mask(column_state)
+	if not enable_security_stats:
+		for _sec_col in SECURITY_COLS:
+			active_columns[_sec_col] = False
 	
 	#other stats
 	emailperhour = (totalexamined / 24)
@@ -2274,7 +2462,8 @@ if __name__ == "__main__":
 	# heatmap_html = create_heatmap(columnCounts_2d,columnHeaders,yLabels,html_page_dir+'heatmap_'+analysis_date+'.html')
 	# line_graph_html = create_line_chart(columnCounts_2d,columnHeaders,yLabels,html_page_dir+'line_graph_'+analysis_date+'.html')
 	
-	columnCounts_2d_dict = transform_to_dict(columnCounts_2d,columnHeaders,analysis_date)
+	columnCounts_2d_dict = transform_to_dict(columnCounts_2d, columnHeaders, analysis_date,
+											include_cols=EMAIL_METRIC_COLS + SECURITY_COLS)
 
 	#Export as json for testing		
 	# with open("/opt/mailstats/html/colCounts_2d.json", "w") as json_file:
@@ -2285,11 +2474,14 @@ if __name__ == "__main__":
 		# json.dump(columnHeaders, json_file)
 
 	if enable_graphs:
-		graph_dict = filter_graph_data(columnCounts_2d_dict, active_columns)
+		graph_dict = filter_graph_data(columnCounts_2d_dict, active_columns,
+									  EMAIL_METRIC_COLS + SECURITY_COLS)
+		pie_dict = filter_graph_data(columnCounts_2d_dict, active_columns,
+									 EMAIL_METRIC_COLS)
 		create_graph(graph_dict, "line", html_page_dir+"line_graph_"+analysis_date+".png",analysis_date)
 		create_graph(graph_dict, "bar", html_page_dir+"bar_graph_"+analysis_date+".png",analysis_date)
 		create_graph(graph_dict, "scatter", html_page_dir+"scatter_graph_"+analysis_date+".png",analysis_date)
-		create_graph(graph_dict, "pie", html_page_dir+"pie_chart_"+analysis_date+".png",analysis_date)
+		create_graph(pie_dict, "pie", html_page_dir+"pie_chart_"+analysis_date+".png",analysis_date)
 
 	#Now apply the results to the chameleon template - main table
 	# Path to the template file
@@ -2331,6 +2523,10 @@ if __name__ == "__main__":
 	header_rendered_html = header_rendered_html1 + header_rendered_html2
 
 	#add in the subservient tables..(remeber they appear in the reverse order of below!)
+	# Security league tables are conditionally populated below; default to empty so
+	# the html2text assembly below still works when the feature is disabled.
+	fail2ban_rendered_html = ""
+	crowdsec_rendered_html = ""
 
 	#virus codes
 	virus_headers = ["Virus",'Count','Percent']
@@ -2345,6 +2541,20 @@ if __name__ == "__main__":
 	qpsmtpd_rendered_html = render_sub_table(qpsmtpd_title,qpsmtpd_headers,found_qpcodes)
 	# Add it to the total 
 	total_html = insert_string_after(total_html,qpsmtpd_rendered_html, "<!---Add in sub tables here -->")
+	
+	# Fail2ban attack league (by jail) — only when the security stats feature is
+	# enabled (the toggles know the columns are hidden otherwise).
+	if enable_security_stats:
+		fail2ban_headers = ["Jail",'Count','Percent']
+		fail2ban_title = 'Fail2ban attacks (by jail)'
+		fail2ban_rendered_html = render_sub_table(fail2ban_title,fail2ban_headers,found_fail2ban_jails)
+		total_html = insert_string_after(total_html,fail2ban_rendered_html, "<!---Add in sub tables here -->")
+
+		# Crowdsec attack league (by scenario)
+		crowdsec_headers = ["Scenario",'Count','Percent']
+		crowdsec_title = 'Crowdsec attacks (by scenario)'
+		crowdsec_rendered_html = render_sub_table(crowdsec_title,crowdsec_headers,found_crowdsec_scenarios)
+		total_html = insert_string_after(total_html,crowdsec_rendered_html, "<!---Add in sub tables here -->")
 	
 	
 	#Junk mails
@@ -2421,6 +2631,8 @@ if __name__ == "__main__":
 				recipient_rendered_html,
 				junk_rendered_html,
 				qpsmtpd_rendered_html,
+				fail2ban_rendered_html,
+				crowdsec_rendered_html,
 				virus_rendered_html
 			])
 			# delete next and prev 

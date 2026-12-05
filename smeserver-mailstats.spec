@@ -6,7 +6,7 @@ Summary: Daily mail statistics for SME Server
 %define name smeserver-mailstats
 Name: %{name}
 %define version 11.1
-%define release 23
+%define release 24
 %define full_version %{version}.%{release})
 Version: %{version}
 Release: %{release}%{?dist}
@@ -96,6 +96,15 @@ mkdir -p /var/lib/mailstats
 /sbin/ldconfig
 
 %changelog
+* Fri Dec 04 2026 Brian Read <brianr@koozali.org> 11.1-24.sme
+- Add Fail2ban and Crowdsec security-event statistics: two new shaded columns on the left
+-  of the traffic table (hidden until they have ever recorded data, kept visible afterwards),
+-  fed from the dedicated log files (/var/log/fail2ban.log and /var/log/crowdsec/crowdsec.log).
+-  Ban/decision events are counted per jail/scenario and shown in two new league tables; they are
+-  excluded from the email Count/TOTALS/PERCENT figures and from the pie chart, but included on the
+-  line/bar/scatter graphs. Disabled via mailstats config key EnableSecurityStats (default yes)
+-  [SME: 13881]
+
 * Fri Dec 04 2026 Brian Read <brianr@koozali.org> 11.1-23.sme
 - Hide mail-stat columns that have never had data; show a column once it has ever recorded
 -  traffic (state kept in /var/lib/mailstats/column_state.json) and apply the same
