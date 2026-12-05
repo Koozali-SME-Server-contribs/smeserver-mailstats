@@ -26,7 +26,7 @@ msgid "mst_Date_for_Stats_display"
 msgstr "Date for Stats display"
 
 msgid "mst_Descriptive_paragraph"
-msgstr "The Mailstats contrib analyzes your qpsmtpd log files and creates a webpage and sends a periodic email to the address you specify summarizing your server's email activity.\n <br>You can use the <I>Configure Mailstats</I> button to set up mailstats and some associated qpsmtpd and spamassassin properties. "
+msgstr "<span class=lexical_html>The Mailstats contrib analyzes your qpsmtpd log files and creates a webpage and sends a periodic email to the address you specify summarizing your server's email activity.\n <br>You can use the <i>Configure Mailstats</i> button to set up mailstats and some associated qpsmtpd and spamassassin properties.</span>"
 
 msgid "mst_Details_for_connection_to_database"
 msgstr "Details for connection to database for saving email status"
