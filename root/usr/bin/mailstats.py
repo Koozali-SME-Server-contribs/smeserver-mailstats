@@ -2264,7 +2264,7 @@ if __name__ == "__main__":
 				email = parsed_data["to-email"].replace('<', '').replace('>', '')
 				email = get_first_email_with_domain(email,DomainName)  # Extract email
 				if not email:
-					logging.error(f"Incoming email with no internal email address: {email} {DomainName}")
+					logging.error(f"Incoming email with no internal email address: {timestamp} {parsed_data['id']} {email} {DomainName}")
 					email = "Unknown (no internal email found)"
 			else:
 				if not is_private_ip(parsed_data['ip']):
