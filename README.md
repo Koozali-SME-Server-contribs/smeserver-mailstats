@@ -85,13 +85,20 @@ least the last day:
 2. Estimate the daily rate: `usage × (24 / hours-covered)`.
 3. Set the cap via a drop-in override (leave `journald.conf` untouched):
    ```sh
-   sudo mkdir -p /etc/systemd/journald.conf.d
-   sudo tee /etc/systemd/journald.conf.d/size.conf >/dev/null <<'EOF'
-   [Journal]
-   SystemMaxUse=8G
-   EOF
-   sudo systemctl restart systemd-journald
-   ```
+# 1. Create the custom template dir (note corrected name)
+mkdir -p /etc/e-smith/templates-custom/etc/systemd/journald.conf
+
+# 2. Copy the base fragment in
+cp /etc/e-smith/templates/etc/systemd/journald.conf/30System \
+   /etc/e-smith/templates-custom/etc/systemd/journald.conf/
+
+# 3. Edit the *fragment file* — anchor to start-of-line and keep optional `#`
+sed -i 's|^#SystemMaxUse=|SystemMaxUse=8G|' \
+    /etc/e-smith/templates-custom/etc/systemd/journald.conf/30System
+
+# 4. Expand templates to regenerate the live config
+expand-template /etc/systemd/journald.conf  
+```
    At a typical ~2.5–3 GB/day, `8G` retains roughly three days. Adjust to your
    measured rate (e.g. `SystemMaxUse` ≈ daily rate × desired days). Optionally
    pair with `SystemKeepFree=2G` to always leave free space for the rest of the
