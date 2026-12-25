@@ -107,7 +107,7 @@ msgid "mst_TABLE_panel_action_was_successful"
 msgstr "Действието на панела на таблиците беше успешно"
 
 msgid "mst_Table_of_email_status"
-msgstr "(en) mst_Table_of_email_status"
+msgstr "(en) Table of email status"
 
 msgid "mst_UBL_Servers_to_use"
 msgstr "(en) UBL Servers to use"
