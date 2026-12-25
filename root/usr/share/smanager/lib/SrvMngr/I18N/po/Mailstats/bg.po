@@ -1,0 +1,134 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: smeserver-manager Mailstats module\n"
+"POT-Creation-Date: 2026-11-26 11:03+0000\n"
+"PO-Revision-Date: 2026-11-26 11:03+0000\n"
+"Last-Translator: unassigned\n"
+"Language-Team: unassigned\n"
+"Language: bg\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "mst_APPLY"
+msgstr "Прилагане"
+
+msgid "mst_Accumulated_country_codes_(editable)"
+msgstr "Натрупани кодове на държавите, които могат да бъдат редактирани"
+
+msgid "mst_CONFIG_panel_action_was_successful"
+msgstr "CONFIG панелна акция беше успешна"
+
+msgid "mst_Configure_Mailstats"
+msgstr "Настройване на Mailstats"
+
+msgid "mst_Date_for_Stats_display"
+msgstr "Дата за показване на статистиката"
+
+msgid "mst_Descriptive_paragraph"
+msgstr ""
+"<span class=lexical html > The Mailstats contrib анализира вашите qpsmtpd лог файлове и създава уебстраница и изпраща периодичен имейл на адреса, който посочвате обобщавайки имейл активността на вашия сървър.\n"
+"<br> Можете да използвате <i > Конфигурирайте Mailstats </i > бутона за създаване на пощенски статуси и някои свързани qpsmtpd и spamassassin свойства. </span >"
+
+msgid "mst_Details_for_connection_to_database"
+msgstr "Данни за връзка с базата данни за запазване на статуса на имейл"
+
+msgid "mst_Email_details"
+msgstr "Данни за електронна поща"
+
+msgid "mst_Email_filtering_/_exclusion"
+msgstr "Филтриране / изключване на електронна поща"
+
+msgid "mst_Email_for_stats"
+msgstr "Имейл за статистика"
+
+msgid "mst_Enable_DNSBL_checking"
+msgstr "Включване на проверка DNSBL"
+
+msgid "mst_Enable_RHSBL_checking"
+msgstr "Включване на проверката RHSBL"
+
+msgid "mst_Enable_URIBL_checking"
+msgstr "Включване на проверка на URIBL"
+
+msgid "mst_Full_Window"
+msgstr "Пълен прозорец"
+
+msgid "mst_Host_name_for_DB_server"
+msgstr "Име на хост за DB сървър"
+
+msgid "mst_Host_name_for_email_server"
+msgstr "Име на хост за имейл сървър"
+
+msgid "mst_Mailstats"
+msgstr "Дневна таблица за състоянието на имейла"
+
+msgid "mst_Port_number_for_DB_server"
+msgstr "Номер на порта за DB сървър"
+
+msgid "mst_Port_number_for_email_server"
+msgstr "Портов номер за имейл сървър"
+
+msgid "mst_RBL_Servers_to_use"
+msgstr "RBL сървъри за използване"
+
+msgid "mst_SBL_Servers_to_use"
+msgstr "SBL сървъри за използване"
+
+msgid "mst_Save"
+msgstr "Запис"
+
+msgid "mst_Score_for_tagging_as_spam,"
+msgstr "Резултат за маркиране като спам, но на опашката"
+
+msgid "mst_Score_to_fully_reject_emmail"
+msgstr "Резултат за пълно отхвърляне на имейл"
+
+msgid "mst_Select_the_RBL_Lists"
+msgstr "mst Select the RBL Lists"
+
+msgid "mst_Select_the_SBL_Lists"
+msgstr "mst Select the SBL Lists"
+
+msgid "mst_Select_the_URIBL_Lists"
+msgstr "mst Select the URIBL Lists"
+
+msgid "mst_Select_the_countries_you_would"
+msgstr "Изберете страните, които искате да отхвърлите"
+
+msgid "mst_Spamassassin_scores_-_tag_and"
+msgstr "Spamassassin резултати - маркира и отхвърля нива"
+
+msgid "mst_Specify_if_you_would_like"
+msgstr "Посочете дали искате да получите имейл в текст или HTML форма"
+
+msgid "mst_TABLE_panel_action_was_successful"
+msgstr "Действието на панела на таблиците беше успешно"
+
+msgid "mst_Table_of_email_status"
+msgstr "(en) mst_Table_of_email_status"
+
+msgid "mst_UBL_Servers_to_use"
+msgstr "(en) UBL Servers to use"
+
+msgid "mst_URIBL_Servers_to_use"
+msgstr "(en) mst_URIBL_Servers_to_use"
+
+msgid "mst_Use_Cursor_keys"
+msgstr "(Използвайте клавишите за курсора, за да изберете датата)"
+
+msgid "mst_User_Password_for_DB_sending"
+msgstr "Потребителска парола за изпращане на DB"
+
+msgid "mst_User_Password_for_email_sending"
+msgstr "Потребителска парола за изпращане на имейл"
+
+msgid "mst_User_name_for_DB_sending"
+msgstr "Потребителско име за изпращане на DB"
+
+msgid "mst_User_name_for_email_sending"
+msgstr "Потребителско име за изпращане на имейл"
+
+msgid "mst_Would_you_like_to_save"
+msgstr "Искате ли да запазите данни в DB?"
